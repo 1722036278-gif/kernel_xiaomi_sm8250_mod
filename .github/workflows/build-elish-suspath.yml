@@ -22,8 +22,8 @@ jobs:
       # Make /proc/version look like the stock Android 13 elish kernel:
       # "#1 SMP PREEMPT Tue May 7 07:59:22 UTC 2024"
       KBUILD_BUILD_USER: builder
-      KBUILD_BUILD_HOST: xiaomi
-      KBUILD_FAKE_COMPILER: 'Android (8490178, based on r450784d) clang version 14.0.7 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6), GNU ld (GNU Binutils) 2.36.1'
+      KBUILD_BUILD_HOST: pangu-build-component-vendor-270518-njpgf-9wpr1-t1mg4
+      KBUILD_FAKE_COMPILER: 'clang version 10.0.7 for Android NDK, GNU ld (binutils-2.27-bd24d23f) 2.27.0.20170315'
       KBUILD_BUILD_VERSION: '1'
       KBUILD_BUILD_TIMESTAMP: 'Tue May 7 07:59:22 UTC 2024'
 
