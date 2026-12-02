@@ -58,10 +58,49 @@ jobs:
       - name: Patch build.sh
         run: python3 ci_patch.py
 
+      # v4: 把 defconfig 里与 miui13 原厂内核不一致的关键项对齐，
+      # 原厂 /proc/config.gz 已导出比对（D:\ai\kernel_out\stock.config）。
+      - name: Align defconfig to stock MIUI 13
+        run: |
+          set -e
+          D="arch/arm64/configs/${DEV}_defconfig"
+          echo "---------- BEFORE ----------"
+          grep -nE '^CONFIG_MODULE_SIG|^CONFIG_UNMAP_KERNEL|^CONFIG_ARM64_VA_BITS|^CONFIG_ARM64_(PAN|UAO)|^CONFIG_STATIC_USERMODE|^CONFIG_CMDLINE=' "$D" || true
+
+          # 1) 模块签名：原厂根本没有开，开了会让 vendor .ko 全部拒载
+          sed -i 's/^CONFIG_MODULE_SIG=y$/# CONFIG_MODULE_SIG is not set/' "$D" || true
+          sed -i '/^CONFIG_MODULE_SIG_SHA512=y$/d' "$D" || true
+          sed -i '/^CONFIG_MODULE_SIG_ALL=y$/d' "$D" || true
+
+          # 2) 用户态助手 / 内核命令行对齐
+          sed -i 's|^CONFIG_STATIC_USERMODEHELPER_PATH=.*|CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"|' "$D" || true
+          sed -i 's|^CONFIG_CMDLINE=.*|CONFIG_CMDLINE="ramoops_memreserve=4M"|' "$D" || true
+
+          # 3) 内存布局 / 缓解措施对齐（原厂：39bit VA、PAN、UAO、KPTI 开）
+          for o in CONFIG_UNMAP_KERNEL_AT_EL0 CONFIG_ARM64_PAN CONFIG_ARM64_UAO CONFIG_ARM64_VA_BITS_39; do
+            grep -q "^${o}=y$" "$D" || echo "${o}=y" >> "$D"
+          done
+          grep -q '^# CONFIG_ARM64_VA_BITS_48 is not set$' "$D" || echo '# CONFIG_ARM64_VA_BITS_48 is not set' >> "$D"
+
+          echo "---------- AFTER ----------"
+          grep -nE '^CONFIG_MODULE_SIG|^CONFIG_UNMAP_KERNEL|^CONFIG_ARM64_VA_BITS|^CONFIG_ARM64_(PAN|UAO)|^CONFIG_STATIC_USERMODE|^CONFIG_CMDLINE=' "$D" || true
+
       - name: Build MIUI kernel
         run: |
           set -o pipefail
           bash build.sh "$DEV" ksu 2>&1 | tail -300
+
+      - name: Dump effective config
+        if: always()
+        run: |
+          if [ -f out/.config ]; then
+            echo "===== effective config key options ====="
+            grep -E '^CONFIG_(MODULE_SIG|MODVERSIONS|UNMAP_KERNEL_AT_EL0|ARM64_VA_BITS|ARM64_PAN|ARM64_UAO|STATIC_USERMODEHELPER_PATH|CMDLINE=|KSU|KALLSYMS|MODULES)=' out/.config || true
+            echo "===== line count ====="
+            wc -l out/.config
+          else
+            echo "no out/.config"
+          fi
 
       - name: Show output
         if: always()
@@ -75,5 +114,14 @@ jobs:
         with:
           name: kernel-${{ inputs.device }}-suspath
           path: Kernel_MIUI_*.zip
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload effective .config
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-config
+          path: out/.config
           if-no-files-found: warn
           retention-days: 7
