@@ -90,12 +90,24 @@ jobs:
           set -o pipefail
           bash build.sh "$DEV" ksu 2>&1 | tail -300
 
+      - name: Verify SUS_SU really enabled
+        if: ${{ inputs.sus_su }}
+        run: |
+          set -e
+          if ! grep -q '^CONFIG_KSU_SUSFS_SUS_SU=y$' out/.config; then
+            echo "::error::CONFIG_KSU_SUSFS_SUS_SU is missing from out/.config"
+            grep -nE 'KPROBES|SUS_SU|KSU' out/.config || true
+            exit 1
+          fi
+          grep -q '^CONFIG_KPROBES=y$' out/.config || { echo "::error::CONFIG_KPROBES off"; exit 1; }
+          echo "SUS_SU enabled OK"
+
       - name: Dump effective config
         if: always()
         run: |
           if [ -f out/.config ]; then
             echo "===== effective config key options ====="
-            grep -E '^CONFIG_(MODULE_SIG|MODVERSIONS|UNMAP_KERNEL_AT_EL0|ARM64_VA_BITS|ARM64_PAN|ARM64_UAO|STATIC_USERMODEHELPER_PATH|CMDLINE=|KSU|KALLSYMS|MODULES)=' out/.config || true
+            grep -E '^CONFIG_(MODULE_SIG|MODVERSIONS|UNMAP_KERNEL_AT_EL0|ARM64_VA_BITS|ARM64_PAN|ARM64_UAO|STATIC_USERMODEHELPER_PATH|CMDLINE=|KSU|KALLSYMS|MODULES|KPROBES|KPROBE_EVENTS|KSU_SUSFS_SUS_SU)=' out/.config || true
             echo "===== line count ====="
             wc -l out/.config
           else
