@@ -50,6 +50,21 @@ if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
     n1 = s.count('-d KSU_SUSFS_SUS_SU')
     s = s.replace('-d KSU_SUSFS_SUS_SU', '-e KSU_SUSFS_SUS_SU')
     report.append('SUS_SU  -d -> -e : %d occurrence(s)' % n1)
+    if n1 < 1:
+        die('pattern "-d KSU_SUSFS_SUS_SU" not found in build.sh')
+    # SukiSU 的 kernel/Kconfig 里:
+    #   config KSU_SUSFS_SUS_SU
+    #       depends on KSU_SUSFS && KPROBES && HAVE_KPROBES && KPROBE_EVENTS
+    # 不先把 kprobes 打开，syncconfig 会把这个选项当成"依赖不满足"直接丢掉，
+    # 于是编出一个写着 SUS_SU 却没有实现的半残内核（v5 就是这么卡死的）。
+    n1b = s.count('      -e KSU_SUSFS_SUS_SU')
+    if n1b < 1:
+        die('no "-e KSU_SUSFS_SUS_SU" line to attach kprobe enables to')
+    s = s.replace(
+        '      -e KSU_SUSFS_SUS_SU',
+        '      -e KPROBES -e HAVE_KPROBES -e KPROBE_EVENTS -e HAVE_KPROBE_EVENTS \\\n'
+        '      -e KSU_SUSFS_SUS_SU')
+    report.append('KPROBES/KPROBE_EVENTS enabled before SUS_SU: %d site(s)' % n1b)
 
 lines = s.split('\n')
 out = []
