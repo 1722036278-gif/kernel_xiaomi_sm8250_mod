@@ -68,19 +68,16 @@ if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
         s)
     report.append('KPROBES/KPROBE_EVENTS enabled before SUS_SU: %d site(s)' % n1b)
 
-    # SukiSU 的 kernel/Makefile 里:
-    #   ifeq (CONFIG_KSU_MANUAL_HOOK,y)  -> 不定义 CONFIG_KSU_KPROBES_HOOK
-    #   else                             -> ccflags += -DCONFIG_KSU_KPROBES_HOOK
-    # 而 sucompat.c 的 su_kps[] 只在 CONFIG_KSU_KPROBES_HOOK 下声明，
-    # ksu_is_su_kps_enabled() 却在 CONFIG_KSU_SUSFS_SUS_SU 下无条件引用它 =>
-    # 同时开 MANUAL_HOOK + SUS_SU 必然编译失败:
-    #   sucompat.c:412: error: use of undeclared identifier 'su_kps'
-    # 所以开 SUS_SU 时必须关掉 MANUAL_HOOK，走 kprobe hook 路线。
-    n1c = s.count('-e KSU_MANUAL_HOOK')
-    s = s.replace('-e KSU_MANUAL_HOOK', '-d KSU_MANUAL_HOOK')
-    report.append('MANUAL_HOOK -e -> -d : %d occurrence(s)' % n1c)
-    if n1c < 1:
-        die('pattern "-e KSU_MANUAL_HOOK" not found in build.sh')
+    # 注意：这里【不能】把 KSU_MANUAL_HOOK 关掉。
+    # 关掉后虽然 sucompat.c 能编过，但 setup.sh 给 fs/exec.c、fs/read_write.c、
+    # drivers/input/input.c 打的调用点仍然引用 ksu_execveat_hook / ksu_vfs_read_hook /
+    # ksu_input_hook，而这三个符号只在 manual-hook 的 glue 里定义 =>
+    # vmlinux 链接失败（实测 run 47312955959）：
+    #   fs/exec.c:1954: undefined reference to `ksu_execveat_hook'
+    #   fs/read_write.c:598: undefined reference to `ksu_vfs_read_hook'
+    #   drivers/input/input.c:458: undefined reference to `ksu_input_hook'
+    # 真正的修法是保留 MANUAL_HOOK，改在 build.sh 里调 ci_fix_sucompat.py
+    # 给 sucompat.c 补一个空的 su_kps[] 数组（见该脚本注释）。
 
 lines = s.split('\n')
 out = []
@@ -102,6 +99,16 @@ if nskip < 20:
     die('AOSP block markers not found (commented %d lines)' % nskip)
 report.append('AOSP block commented: %d lines' % nskip)
 s = '\n'.join(out)
+
+# 3b) 在 setup.sh 注入完 KernelSU 之后立刻修 sucompat.c
+#     （注入前该文件还不存在，所以只能挂在 build.sh 里跑）
+if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
+    m = re.search(r'^([ \t]*)curl -LSs "[^"]*SukiSU-Ultra[^"]*kernel/setup\.sh".*$', s, re.M)
+    if not m:
+        die('setup.sh curl line not found in build.sh')
+    ind = m.group(1)
+    s = (s[:m.end()] + '\n' + ind + 'python3 ci_fix_sucompat.py' + s[m.end():])
+    report.append('ci_fix_sucompat.py hooked right after setup.sh')
 
 # 4) kill the date/hash localversion rewrite
 SED_OLD = 'sed -i "s/${local_version_str}/${local_version_date_str}/g"'
