@@ -68,6 +68,20 @@ if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
         s)
     report.append('KPROBES/KPROBE_EVENTS enabled before SUS_SU: %d site(s)' % n1b)
 
+    # SukiSU 的 kernel/Makefile 里:
+    #   ifeq (CONFIG_KSU_MANUAL_HOOK,y)  -> 不定义 CONFIG_KSU_KPROBES_HOOK
+    #   else                             -> ccflags += -DCONFIG_KSU_KPROBES_HOOK
+    # 而 sucompat.c 的 su_kps[] 只在 CONFIG_KSU_KPROBES_HOOK 下声明，
+    # ksu_is_su_kps_enabled() 却在 CONFIG_KSU_SUSFS_SUS_SU 下无条件引用它 =>
+    # 同时开 MANUAL_HOOK + SUS_SU 必然编译失败:
+    #   sucompat.c:412: error: use of undeclared identifier 'su_kps'
+    # 所以开 SUS_SU 时必须关掉 MANUAL_HOOK，走 kprobe hook 路线。
+    n1c = s.count('-e KSU_MANUAL_HOOK')
+    s = s.replace('-e KSU_MANUAL_HOOK', '-d KSU_MANUAL_HOOK')
+    report.append('MANUAL_HOOK -e -> -d : %d occurrence(s)' % n1c)
+    if n1c < 1:
+        die('pattern "-e KSU_MANUAL_HOOK" not found in build.sh')
+
 lines = s.split('\n')
 out = []
 skip = False
