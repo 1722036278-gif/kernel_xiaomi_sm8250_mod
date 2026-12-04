@@ -88,7 +88,14 @@ jobs:
       - name: Build MIUI kernel
         run: |
           set -o pipefail
-          bash build.sh "$DEV" ksu 2>&1 | tail -300
+          free -m || true
+          rc=0
+          bash build.sh "$DEV" ksu 2>&1 | tee build_full.log | tail -120 || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::build failed (rc=$rc) —— 以下是完整日志里的报错行"
+            grep -inE "error:|Error [0-9]|No rule to make|undefined reference|fatal error|Killed|out of memory" build_full.log | tail -80 || true
+            exit "$rc"
+          fi
 
       - name: Verify SUS_SU really enabled
         if: ${{ inputs.sus_su }}
@@ -135,5 +142,14 @@ jobs:
         with:
           name: kernel-config
           path: out/.config
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build_full.log
           if-no-files-found: warn
           retention-days: 7
