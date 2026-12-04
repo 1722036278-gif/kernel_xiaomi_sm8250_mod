@@ -68,6 +68,40 @@ if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
         s)
     report.append('KPROBES/KPROBE_EVENTS enabled before SUS_SU: %d site(s)' % n1b)
 
+# ---------------------------------------------------------- 模块兼容性补丁 --
+# 本机 /vendor/lib/modules 下 46 个原厂 .ko 的 vermagic 是
+#   4.19.157-perf-gf8cf95f4dc15 SMP preempt mod_unload modversions aarch64
+# 而我们没有原厂 genksyms 的符号 CRC（无 root 读不出 lcd.ko 里的 __versions），
+# 所以必须：
+#   a) 关掉 CONFIG_MODVERSIONS —— 否则 check_version() 逐符号比 CRC，必然 disagrees；
+#   b) 把 vermagic 里的 "modversions " 手工补回去 —— 否则 vermagic 字符串对不上，
+#      模块同样拒绝加载（"version magic ... should be ..."）。
+# 两个条件缺一不可，v9 就是只做了 SUS_SU、MODVERSIONS 仍为 y，刷进去后
+# dmesg 30 行 "disagrees about version of symbol module_layout"，lsmod 全空，
+# 音频/相机/Wi‑Fi 等一堆 dlkm 全挂。
+
+pat2 = re.compile(r'^([ \t]*)-e KSU_MANUAL_HOOK', re.M)
+n2 = len(pat2.findall(s))
+s = pat2.sub(r'\1-d MODVERSIONS \\\n\1-e KSU_MANUAL_HOOK', s)
+if n2 < 1:
+    die('no "-e KSU_MANUAL_HOOK" line to attach MODVERSIONS disable to')
+report.append('MODVERSIONS disabled at %d site(s)' % n2)
+
+vm = 'include/linux/vermagic.h'
+if os.path.exists(vm):
+    t = open(vm, encoding='utf-8').read()
+    old = '#define MODULE_VERMAGIC_MODVERSIONS ""'
+    if old in t:
+        t = t.replace(old, '#define MODULE_VERMAGIC_MODVERSIONS "modversions "', 1)
+        open(vm, 'w', encoding='utf-8', newline='\n').write(t)
+        report.append('vermagic.h: 强制输出 "modversions "')
+    elif '#define MODULE_VERMAGIC_MODVERSIONS "modversions "' in t:
+        report.append('vermagic.h: 已是 "modversions "')
+    else:
+        die('vermagic.h 结构不符，找不到 MODULE_VERMAGIC_MODVERSIONS 定义')
+else:
+    die('include/linux/vermagic.h 不存在')
+
     # 注意：这里【不能】把 KSU_MANUAL_HOOK 关掉。
     # 关掉后虽然 sucompat.c 能编过，但 setup.sh 给 fs/exec.c、fs/read_write.c、
     # drivers/input/input.c 打的调用点仍然引用 ksu_execveat_hook / ksu_vfs_read_hook /
