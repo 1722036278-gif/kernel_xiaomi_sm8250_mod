@@ -1,0 +1,42 @@
+name: build sus_su
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'source ref of susfs userspace (branch/tag/sha)'
+        required: false
+        default: 'main'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Install aarch64 gcc
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Fetch susfs userspace source
+        run: |
+          set -e
+          curl -LSs -o susfs.c "https://raw.githubusercontent.com/liyafe1997/SukiSU-Ultra/${{ inputs.ref }}/userspace/susfs/jni/susfs.c"
+          wc -l susfs.c
+          head -20 susfs.c
+
+      - name: Build static aarch64 binary
+        run: |
+          set -e
+          aarch64-linux-gnu-gcc -static -Os -s -fno-pie -no-pie \
+            -Wall -o sus_su susfs.c
+          ls -l sus_su
+          file sus_su
+          aarch64-linux-gnu-readelf -h sus_su | grep -E 'Class|Machine|Type'
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: sus_su
+          path: sus_su
+          if-no-files-found: error
