@@ -82,10 +82,24 @@ if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
 
 pat2 = re.compile(r'^([ \t]*)-e KSU_MANUAL_HOOK', re.M)
 n2 = len(pat2.findall(s))
-s = pat2.sub(r'\1-d MODVERSIONS \\\n\1-e KSU_MANUAL_HOOK', s)
+s = pat2.sub(
+    r'\1-d MODVERSIONS \\\n'
+    r'\1-e DYNAMIC_DEBUG \\\n'
+    r'\1-e KSU_MANUAL_HOOK', s)
 if n2 < 1:
     die('no "-e KSU_MANUAL_HOOK" line to attach MODVERSIONS disable to')
 report.append('MODVERSIONS disabled at %d site(s)' % n2)
+
+# v10 教训：原厂配置里 CONFIG_DYNAMIC_DEBUG=y，我们关掉后
+# __dynamic_pr_debug / __dynamic_dev_dbg 没有导出，46 个 vendor .ko 里
+# q6_pdr_dlkm / snd_event_dlkm 等直接 "Unknown symbol ... (err -2)" 加载失败，
+# lsmod 只剩 sla，音频/相机/Wi‑Fi 全挂。DYNAMIC_DEBUG 依赖 DEBUG_FS，
+# 4.19 没有 DYNAMIC_DEBUG_CORE，所以只补这一个开关。
+pat3 = re.compile(r'^([ \t]*)-e DYNAMIC_DEBUG\b', re.M)
+n3 = len(pat3.findall(s))
+if n3 < 1:
+    die('DYNAMIC_DEBUG 未插入 build.sh')
+report.append('DYNAMIC_DEBUG enabled at %d site(s)' % n3)
 
 vm = 'include/linux/vermagic.h'
 if os.path.exists(vm):
