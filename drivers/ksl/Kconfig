@@ -1,0 +1,5 @@
+config KSL
+	bool "KSL read-only cross-process memory accessor"
+	default n
+	help
+	  Read-only cross-process memory accessor used by the local ESP tool.

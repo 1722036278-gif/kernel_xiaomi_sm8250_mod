@@ -97,6 +97,13 @@ jobs:
             exit "$rc"
           fi
 
+      - name: Verify KSL built in
+        run: |
+          set -e
+          grep -q '^CONFIG_KSL=y$' out/.config || { echo "::error::CONFIG_KSL missing"; exit 1; }
+          test -f out/drivers/ksl/ksl.o || { echo "::error::KSL object missing"; exit 1; }
+          echo "KSL built-in OK"
+
       - name: Verify SUS_SU really enabled
         if: ${{ inputs.sus_su }}
         run: |
@@ -114,7 +121,7 @@ jobs:
         run: |
           if [ -f out/.config ]; then
             echo "===== effective config key options ====="
-            grep -E '^CONFIG_(MODULE_SIG|MODVERSIONS|UNMAP_KERNEL_AT_EL0|ARM64_VA_BITS|ARM64_PAN|ARM64_UAO|STATIC_USERMODEHELPER_PATH|CMDLINE=|KSU|KALLSYMS|MODULES|KPROBES|KPROBE_EVENTS|KSU_SUSFS_SUS_SU)=' out/.config || true
+            grep -E '^CONFIG_(MODULE_SIG|MODVERSIONS|UNMAP_KERNEL_AT_EL0|ARM64_VA_BITS|ARM64_PAN|ARM64_UAO|STATIC_USERMODEHELPER_PATH|CMDLINE=|KSU|KALLSYMS|MODULES|KPROBES|KPROBE_EVENTS|KSU_SUSFS_SUS_SU|KSL)=' out/.config || true
             echo "===== line count ====="
             wc -l out/.config
           else
