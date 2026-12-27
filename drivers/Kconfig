@@ -237,6 +237,4 @@ source "drivers/energy_model/Kconfig"
 
 source "drivers/xiaomi/Kconfig"
 
-source "drivers/ksl/Kconfig"
-
 endmenu
