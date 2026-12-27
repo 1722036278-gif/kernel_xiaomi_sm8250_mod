@@ -151,9 +151,9 @@ s = '\n'.join(out)
 # 3b) 在 setup.sh 注入完 KernelSU 之后立刻修 sucompat.c
 #     （注入前该文件还不存在，所以只能挂在 build.sh 里跑）
 if os.environ.get('SUS_SU_FLAG', '').strip().lower() in ('1', 'true', 'yes'):
-    m = re.search(r'^([ \t]*)curl -LSs "[^"]*SukiSU-Ultra[^"]*kernel/setup\.sh".*$', s, re.M)
+    m = re.search(r'^([ \t]*)(?:curl -LSs "[^"]*SukiSU-Ultra[^"]*kernel/setup\.sh".*|sh \./suki_setup\.sh .*)$', s, re.M)
     if not m:
-        die('setup.sh curl line not found in build.sh')
+        die('setup.sh invocation line not found in build.sh')
     ind = m.group(1)
     s = (s[:m.end()] + '\n' + ind + 'python3 ci_fix_sucompat.py' + s[m.end():])
     report.append('ci_fix_sucompat.py hooked right after setup.sh')
