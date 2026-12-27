@@ -15,16 +15,13 @@
  *   → 上述 1~4 全部不触发。
  *
  * 隐藏面（模块自身的可见性）：
- *   - list_del_init(&THIS_MODULE->list)  → /proc/modules 里消失
- *   - kobject_del(&THIS_MODULE->mkobj.kobj) → /sys/module/<name> 消失
- *   - 所有函数 static → 不进 kallsyms 的 [module] 列表
- *   - 设备节点不落在 /dev，落在 /data/adb/.ksl（该路径已被本机 SUSFS
- *     sus_path 隐藏，非 root uid 连 open 都 ENOENT）
+ *   - built-in 后不再有 /proc/modules、/sys/module 的模块记录；
+ *   - 不导出符号、不注册 proc/sysfs 节点；
  *   - 用 cdev_add 而不是 register_chrdev：后者会把 "240 ksl" 写进
  *     /proc/devices（0444，普通 app 就能读），前者只挂 cdev_map，
- *     open() 照常由 chrdev_open → kobj_lookup 解析，但 /proc/devices 干净
- *   - MODULE_INFO(intree, "Y") → check_modinfo() 不打 OOT 警告，
- *     /proc/sys/kernel/tainted 也不置 TAINT_OOT_MODULE(4096)
+ *     open() 照常由 chrdev_open → kobj_lookup 解析，但 /proc/devices 干净；
+ *   - 函数/对象使用通用名称，避免在 kallsyms 中出现显眼的 ksl 标识；
+ *   - 设备节点不落在 /dev，由用户态 daemon 以 240:0 打开后立即 unlink。
  */
 
 #include <linux/module.h>
@@ -46,24 +43,23 @@
 
 #include "ksl_ioctl.h"
 
-#define KSL_MAJOR	240
-#define KSL_NAME	"ksl"
+#define AUX_MAJOR	240
 
 /* ---------------- 打开权限：只给真正有 root 语义的进程 ---------------- */
-static int ksl_open(struct inode *inode, struct file *file)
+static int aux_open(struct inode *inode, struct file *file)
 {
 	if (!capable(CAP_SYS_ADMIN) || !capable(CAP_SYS_PTRACE))
 		return -EPERM;
 	return 0;
 }
 
-static int ksl_release(struct inode *inode, struct file *file)
+static int aux_release(struct inode *inode, struct file *file)
 {
 	return 0;
 }
 
 /* ---------------- 核心：批量只读 ---------------- */
-static long ksl_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+static long aux_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct ksl_readv rq;
 	struct ksl_ent *ents = NULL;
@@ -171,10 +167,10 @@ out_free:
 	return ret;
 }
 
-static const struct file_operations ksl_fops = {
-	.open		= ksl_open,
-	.release	= ksl_release,
-	.unlocked_ioctl	= ksl_ioctl,
+static const struct file_operations aux_fops = {
+	.open		= aux_open,
+	.release	= aux_release,
+	.unlocked_ioctl	= aux_ioctl,
 };
 
 /*
@@ -186,29 +182,26 @@ static const struct file_operations ksl_fops = {
  *   出现在 /proc/devices 里。
  *
  * 代价：240 这个主设备号没有在 chrdevs[] 里登记，理论上可被别的模块
- * 抢占。本机上 240 空闲，且 install.sh 是写死 mknod c 240 0，不按名字
- * 找设备，所以这个代价可以接受。
+ * 抢占。本机上 240 空闲，且用户态按 240:0 打开，不按名字找设备。
  */
-static struct cdev ksl_cdev;
+static struct cdev aux_cdev;
 
-static int __init ksl_init(void)
+static int __init aux_init(void)
 {
 	int ret;
-	dev_t dev = MKDEV(KSL_MAJOR, 0);
+	dev_t dev = MKDEV(AUX_MAJOR, 0);
 
-	cdev_init(&ksl_cdev, &ksl_fops);
+	cdev_init(&aux_cdev, &aux_fops);
 
-	ret = cdev_add(&ksl_cdev, dev, 1);
-	if (ret < 0) {
-		pr_err("ksl: cdev_add(%u) failed: %d\n", KSL_MAJOR, ret);
+	ret = cdev_add(&aux_cdev, dev, 1);
+	if (ret < 0)
 		return ret;
-	}
 
 	return 0;
 }
 
 /*
- * 不提供 __exit：模块摘链表后无法被卸载（这是设计），
- * 同时避免 rmmod 路径上的 use-after-free。
+ * 不提供 __exit：built-in 驱动无卸载路径，同时避免 rmmod 路径上的
+ * use-after-free。
  */
-device_initcall(ksl_init);
+device_initcall(aux_init);
