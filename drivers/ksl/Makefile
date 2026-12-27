@@ -1,1 +1,1 @@
-obj-y += ksl.o
+obj-y += ksl_main.o

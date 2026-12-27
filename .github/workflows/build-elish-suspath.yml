@@ -100,7 +100,7 @@ jobs:
       - name: Verify KSL built in
         run: |
           set -e
-          test -f out/drivers/ksl/ksl.o || { echo "::error::KSL object missing"; exit 1; }
+          test -f out/drivers/ksl/ksl_main.o || { echo "::error::KSL object missing"; exit 1; }
           if grep -q '^CONFIG_KSL' out/.config; then
             echo "::error::KSL config symbol leaked into .config"
             exit 1
