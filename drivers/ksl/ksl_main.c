@@ -8,8 +8,11 @@
  *     2) maps 里出现异常 .so / memfd 映射（注入会暴露）
  *     3) 自身代码段 CRC、dlsym/GOT 表、inline hook 前几字节
  *     4) 对 /proc/self/mem 的 open 与读写 syscall 序列
- *   本模块只调用 access_process_vm()，它：
- *     - 不 attach、不产生 TracerPid
+ *   本模块只读目标进程内存：
+ *     - 主路径调用 access_process_vm()
+ *     - 目标 VMA 只有写权限（如 FNamePool 所在的 .bss）时，用
+ *       get_user_pages_remote(FOLL_FORCE) 按页只读回退；
+ *     - 不 attach、不产生 TracerPid，不打开 /proc/<pid>/mem
  *     - 不往目标进程写任何字节、不建映射
  *     - 不碰目标代码段，不触发任何 CRC 变化
  *   → 上述 1~4 全部不触发。
@@ -40,6 +43,7 @@
 #include <linux/cdev.h>
 #include <linux/kdev_t.h>
 #include <linux/jiffies.h>
+#include <linux/highmem.h>
 
 #include "ksl_ioctl.h"
 
@@ -56,6 +60,42 @@ static int aux_open(struct inode *inode, struct file *file)
 static int aux_release(struct inode *inode, struct file *file)
 {
 	return 0;
+}
+
+/*
+ * access_process_vm() 对去掉 VM_READ 的 VMA（例如 FNamePool 所在的只写
+ * .bss）返回 0。此时用 get_user_pages_remote(FOLL_FORCE) 按页读取：
+ *   - 不设置 FOLL_WRITE，只读页面内容；
+ *   - 不打开 /proc/<pid>/mem，不触发目标进程的 inotify 事件；
+ *   - 仅对 access_process_vm() 没有读完的部分调用。
+ */
+static int aux_read_gup(struct task_struct *task, struct mm_struct *mm,
+			unsigned long addr, void *buf, unsigned int len)
+{
+	unsigned int done = 0;
+
+	while (done < len) {
+		struct page *page = NULL;
+		unsigned long va = addr + done;
+		unsigned int off = va & (PAGE_SIZE - 1);
+		unsigned int part = min_t(unsigned int, len - done,
+					  PAGE_SIZE - off);
+		long n;
+		void *kaddr;
+
+		n = get_user_pages_remote(task, mm, va & PAGE_MASK, 1,
+					  FOLL_FORCE, &page, NULL, NULL);
+		if (n != 1)
+			break;
+
+		kaddr = kmap(page);
+		memcpy((char *)buf + done, (char *)kaddr + off, part);
+		kunmap(page);
+		put_page(page);
+		done += part;
+	}
+
+	return done;
 }
 
 /* ---------------- 核心：批量只读 ---------------- */
@@ -141,6 +181,16 @@ static long aux_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			want = KSL_MAX_CHUNK;
 
 		n = access_process_vm(task, (unsigned long)e->addr, kbuf, want, 0);
+		if (n < 0)
+			n = 0;
+		if ((u32)n < want) {
+			int more = aux_read_gup(task, mm,
+						(unsigned long)e->addr + n,
+						(char *)kbuf + n,
+						want - (u32)n);
+			if (more > 0)
+				n += more;
+		}
 		if (n <= 0)
 			continue;
 
