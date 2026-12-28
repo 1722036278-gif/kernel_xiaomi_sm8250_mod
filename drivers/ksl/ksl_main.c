@@ -74,6 +74,7 @@ static int aux_read_gup(struct task_struct *task, struct mm_struct *mm,
 {
 	unsigned int done = 0;
 
+	down_read(&mm->mmap_sem);
 	while (done < len) {
 		struct page *page = NULL;
 		unsigned long va = addr + done;
@@ -94,6 +95,7 @@ static int aux_read_gup(struct task_struct *task, struct mm_struct *mm,
 		put_page(page);
 		done += part;
 	}
+	up_read(&mm->mmap_sem);
 
 	return done;
 }
